@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.pytest_cache/
+outputs/
+data/tatqa_raw/
+data/tatqa_corpus/
+data/tatqa_rl_corpus/
+*.db
+.DS_Store
