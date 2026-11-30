@@ -702,7 +702,7 @@
               <tbody>
                 <tr><td><code>LangGraph StateGraph</code></td><td>5 节点声明式有向状态图 + <code>MemorySaver</code> 检查点 + <code>graph.stream()</code> 实时思考流</td></tr>
                 <tr><td><code>Official MCP SDK</code></td><td><code>@mcp.tool()</code>（<code>python3 cli.py mcp</code> stdio），对外暴露 4 项标准工具</td></tr>
-                <tr><td><code>hybrid_search</code></td><td>本地零成本双语 BM25 + TF-IDF RRF + 文档路由，按需可选接入 Embedding / Rerank</td></tr>
+                <tr><td><code>hybrid_search</code></td><td>双语 BM25 + 向量/TF-IDF RRF + 文档路由，支持可选 Cross-Encoder 重排</td></tr>
                 <tr><td><code>python_calc</code></td><td><code>src/tools.py</code> AST 白名单安全算术沙箱，口径冲突强拦截 <code>SCOPE_CONFLICT_BLOCKED</code></td></tr>
               </tbody>
             </table>
@@ -741,7 +741,7 @@
                 <tr><td><code>&lt;think&gt;</code> / 畸形 JSON</td><td>自动剥离思考块 + 报错回传做 1 次结构化定向修复</td></tr>
                 <tr><td>AST 算术异常 / 注入</td><td>白名单阻断恶意函数与超大幂次，安全捕获除零与语法错误</td></tr>
                 <tr><td>口径冲突错填算式</td><td>代码层硬校验 <code>calc_scope_consistent</code>，强拦截 <code>SCOPE_CONFLICT_BLOCKED</code></td></tr>
-                <tr><td>仅单 LLM 部署环境</td><td>默认本地双语 BM25 + TF-IDF RRF，仅需 1 个 DeepSeek / OpenAI 模型即可完整运行</td></tr>
+                <tr><td>多环境平滑降级</td><td>未配置远端向量/重排时自动回退本地双语 BM25 + TF-IDF RRF，主链路零中断</td></tr>
               </tbody>
             </table>
           </div>
