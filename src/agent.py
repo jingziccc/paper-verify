@@ -34,16 +34,18 @@ load_dotenv(PROJECT_ROOT / ".env", override=False)
 PARSE_PROMPT = """抽取提问约束，仅输出合法 JSON：
 {"paper": "文档名或null", "metric": "指标名或null", "baseline": "基线或null", "needs_calculation": true/false, "search_keywords": ["3到6个中英文关键词"]}"""
 
-VERIFY_PROMPT = """你是严谨的科研论文与企业财报审计员。严格对照检索证据与提问口径输出合法 JSON：
-1. CONFLICT：指标或单位口径冲突（如问 Accuracy 原文报 ANLS；原文为 thousand/million 或百分比变化，提问却要求按 billion/USD million 报原值）时设 status="CONFLICT"，在 conflict_detail 保留中英文单位词并设 calc_scope_consistent=false、calc_expression=""。
-2. UNSUPPORTED：原文已召回但未披露所问年份/指标（如未测延迟或超出财报年份）时设 status="UNSUPPORTED"，明确写出“未报告”与原文实际范围。
-3. AMBIGUOUS：提问缺少模型/范围维度且存在多个合理口径时设 status="AMBIGUOUS" 并列各口径。
-4. MISSING：仅当缺少对照基线或另一半表格时设 status="MISSING" 并给新的 missing_evidence_query。
-5. MATCH：证据充分且口径一致时设 status="MATCH"；需算术时把纯数学表达式填入 calc_expression（如 "68.06 - 61.78"），设 calc_scope_consistent=true 交程序沙箱计算。
+VERIFY_PROMPT = """你是严谨的科研文献核验员（融合 PaperQA2 证据相关性评分 RCS、逐格数值校验与口径审计）。严格对照检索证据与提问/待核验主张，先在 reasoning 中逐条核对涉及的模型行、指标列、正反否定词（如 not / outperforms / highest / lowest）与数值大小，再输出合法 JSON（status 必须与 draft_answer 结论完全一致）：
+0. 先对检索证据与问题的相关性打分 evidence_relevance_score（0–10 整数；若检索到的文献与问题主题无关则为 0–2 并判 UNSUPPORTED）。
+1. MATCH（对应科学主张 SUPPORTS）：证据充分且所有关键数值、排序方向与口径完全支持主张或问题；常见学术表头缩写（如 P/R/F1/B/C/R-1/Our Model）结合表题可明确对应时视为有效证据，切勿过度拒答。若需跨行/跨列算术或差值校验，把纯数学表达式填入 calc_expression（如 "68.06 - 61.78"），设 calc_scope_consistent=true 交 Python AST 沙箱精确验算。
+2. CONFLICT（对应科学主张 REFUTES）：证据直接反驳主张（包括：数值不符、最优/最差模型错误、增减/高低方向相反、包含否定词导致与表值矛盾、或指标/单位口径冲突如问 Accuracy 原文报 ANLS / 问 billion 原文为 million）时设 status="CONFLICT"，在 conflict_detail 写清原文实测值与矛盾点，设 calc_scope_consistent=false、calc_expression=""。
+3. UNSUPPORTED（对应科学主张 NOT ENOUGH INFO）：检索到的文献未涵盖该研究主题，或表格/摘要中根本未披露主张所称的关键变量、基线、数据集、年份或因果机制，无法证实也无法证伪时设 status="UNSUPPORTED"，严禁靠先验常识猜测。
+4. AMBIGUOUS：仅用于开放提问缺少模型/实验维度且存在多个合理口径时设 status="AMBIGUOUS"（科学主张核验题不使用 AMBIGUOUS，只用 MATCH / CONFLICT / UNSUPPORTED）。
+5. MISSING：仅当缺少对照基线或另一半表格且需要补查时设 status="MISSING" 并给出新的 missing_evidence_query。
+6. cited_chunk_ids 只能填候选证据中真实出现的 CHUNK_ID，严禁编造。
 
-输出字段：{"status":"MATCH|MISSING|CONFLICT|UNSUPPORTED|AMBIGUOUS","reasoning":"","conflict_detail":"","missing_evidence_query":"","scope_and_baseline":"","cited_chunk_ids":[],"excluded_candidates":[{"chunk_id":"","reason":""}],"calc_expression":"","calc_scope_consistent":true,"draft_answer":""}"""
+输出字段：{"status":"MATCH|MISSING|CONFLICT|UNSUPPORTED|AMBIGUOUS","evidence_relevance_score":8,"reasoning":"","conflict_detail":"","missing_evidence_query":"","scope_and_baseline":"","cited_chunk_ids":[],"excluded_candidates":[{"chunk_id":"","reason":""}],"calc_expression":"","calc_scope_consistent":true,"draft_answer":""}"""
 
-_REPORT_RE = re.compile(r"\[Report\s+([A-Za-z0-9_\-]+)\]")
+_REPORT_RE = re.compile(r"\[(?:Report|Paper)\s+([A-Za-z0-9_\.\-]+)\]")
 
 
 def _extract_json(raw: str) -> dict[str, Any]:
@@ -163,13 +165,25 @@ class PaperVerifyAgent:
 
         def verify_node(state: AgentState) -> dict[str, Any]:
             hits = state.get("retrieved", [])
+            valid_ids = {r.chunk.chunk_id for r in hits}
             evidence = "\n\n---\n\n".join(f"[CHUNK_ID: {r.chunk.chunk_id}] (doc={r.chunk.doc_id})\n{r.chunk.content}" for r in hits)
             hist = f"{state['history_text']}\n\n" if state.get("history_text") else ""
             prompt = f"{hist}用户问题：{state['question']}\n抽取约束：{state['constraints'].model_dump_json()}\n\n候选证据：\n{evidence}"
             dec, tok, ms = self._chat_schema(VERIFY_PROMPT, prompt, VerificationDecision)
+            flags = list(state.get("failure_flags", []))
+            # PaperQA2 风格强引用校验：清除任何未在候选证据中出现的编造引用
+            clean_cites = [cid for cid in dec.cited_chunk_ids if cid in valid_ids]
+            if len(clean_cites) < len(dec.cited_chunk_ids):
+                flags.append("CITATION_HALLUCINATION_STRIPPED")
+            dec.cited_chunk_ids = clean_cites
+            # PaperQA2 风格 RCS 相关性过滤：低相关证据禁止输出 MATCH
+            if dec.evidence_relevance_score <= 2 and dec.status == "MATCH":
+                dec.status = "UNSUPPORTED"
+                dec.conflict_detail = dec.conflict_detail or "RCS 证据相关性评分过低（≤2/10），转为保守拒答。"
+                flags.append("RCS_LOW_RELEVANCE_REFUSAL")
             traces = list(state.get("traces", []))
-            traces.append(StepTrace(step_idx=len(traces) + 1, action="verify_evidence", input_summary=f"chunks={len(hits)}", output_summary=f"status={dec.status} calc={dec.calc_expression}", duration_ms=ms, tokens_used=tok))
-            return {"decision": dec, "traces": traces, "llm_calls": state.get("llm_calls", 0) + 1, "total_tokens": state.get("total_tokens", 0) + tok}
+            traces.append(StepTrace(step_idx=len(traces) + 1, action="verify_evidence", input_summary=f"chunks={len(hits)}", output_summary=f"status={dec.status} rcs={dec.evidence_relevance_score}/10 calc={dec.calc_expression}", duration_ms=ms, tokens_used=tok))
+            return {"decision": dec, "traces": traces, "failure_flags": flags, "llm_calls": state.get("llm_calls", 0) + 1, "total_tokens": state.get("total_tokens", 0) + tok}
 
         def route_after_verify(state: AgentState) -> Literal["rewrite", "calc", "end"]:
             dec = state.get("decision")
@@ -222,9 +236,14 @@ class PaperVerifyAgent:
         t0 = time.perf_counter()
         if pipeline in {"naive_rag", "table_rag"}:
             ret = self.hybrid_retriever if pipeline == "table_rag" else self.naive_retriever
-            hits = ret.retrieve(question, top_k=5)
+            m = _REPORT_RE.search(question)
+            doc_hint = m.group(1) if (pipeline == "table_rag" and m) else None
+            hits = ret.retrieve(question, top_k=5, doc_hint=doc_hint)
             ev = "\n\n---\n\n".join(f"[CHUNK_ID: {r.chunk.chunk_id}]\n{r.chunk.content}" for r in hits)
-            ans, tok, ms = self._chat("请基于检索片段简洁回答问题并注明出处。", f"问题：{question}\n\n片段：\n{ev}")
+            ans, tok, ms = self._chat(
+                "基于检索片段简洁回答问题或核验科学主张；若为科学主张核验，首行请明确写出判定标签 SUPPORTS / REFUTES / NOT ENOUGH INFO，并注明出处。",
+                f"问题：{question}\n\n片段：\n{ev}",
+            )
             return FinalResponse(question=question, pipeline=pipeline, mode="mock" if self.use_mock else "live", status="MATCH", answer=ans, citations=[r.chunk.chunk_id for r in hits[:2]], llm_calls=1, total_tokens=tok, latency_ms=round((time.perf_counter() - t0) * 1000, 1), retrieved_chunk_ids=[r.chunk.chunk_id for r in hits], traces=[StepTrace(step_idx=1, action="direct_rag", input_summary=question, output_summary=ans[:120], duration_ms=ms, tokens_used=tok)])
 
         init_state: AgentState = {"question": question, "history_text": format_working_memory(history), "seen_queries": [question], "rewrites": 0, "traces": [], "failure_flags": [], "llm_calls": 0, "total_tokens": 0, "start_time": t0}
@@ -295,7 +314,7 @@ class PaperVerifyAgent:
         if "抽取提问约束" in system:
             paper = "phf_crop" if any(k in user.lower() for k in ["phf-crop", "docvqa", "vstar"]) else None
             return QueryConstraints(paper=paper, search_keywords=tokenize(user, expand=False)[:6]).model_dump_json()
-        if "审计员" in system:
+        if "核验员" in system or "审计员" in system:
             cids = re.findall(r"\[CHUNK_ID:\s*([^\]]+)\]", user)
             top = cids[0] if cids else "unknown"
             q_part = user.split("候选证据：", 1)[0].lower()

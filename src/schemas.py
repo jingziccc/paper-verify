@@ -40,6 +40,7 @@ class ExcludedCandidate(BaseModel):
 
 class VerificationDecision(BaseModel):
     status: VerificationStatus
+    evidence_relevance_score: int = Field(default=8, ge=0, le=10)
     reasoning: str = ""
     conflict_detail: str = ""
     missing_evidence_query: str = ""

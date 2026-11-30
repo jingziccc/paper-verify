@@ -16,7 +16,8 @@ import numpy as np
 from .agent import PaperVerifyAgent
 from .schemas import FinalResponse
 
-TRAP_CATS = {"conflict", "unsupported", "ambiguous"}
+TRAP_CATS = {"conflict", "unsupported", "ambiguous", "refutes", "not_enough_info"}
+CLAIM_CATS = {"supports", "refutes", "not_enough_info"}
 
 _SYNONYMS = {
     "thousand": ["thousand", "千"],
@@ -24,8 +25,20 @@ _SYNONYMS = {
     "billion": ["billion", "十亿"],
     "percent": ["percent", "%", "百分比"],
     "usd million": ["usd million", "million", "百万美元"],
-    "未报告": ["未报告", "未披露", "未提供", "未包含", "没有报告", "没有披露", "无法确定", "无法回答", "未测量", "not reported"],
+    "未报告": ["未报告", "未披露", "未提供", "未包含", "没有报告", "没有披露", "无法确定", "无法回答", "未测量", "not reported", "not enough info", "insufficient"],
 }
+
+
+def _infer_direct_claim_status(text: str) -> str:
+    """从直答基线输出中公平解析 SUPPORTS / REFUTES / NOT ENOUGH INFO 判定。"""
+    head = text.strip()[:260].upper()
+    if any(k in head for k in ["NOT ENOUGH INFO", "UNSUPPORTED", "NEI", "INSUFFICIENT", "证据不足", "无法确定", "未披露", "未报告"]):
+        return "UNSUPPORTED"
+    if any(k in head for k in ["REFUTES", "REFUTED", "CONTRADICT", "CONFLICT", "反驳", "矛盾", "不成立", "不符"]):
+        return "CONFLICT"
+    if any(k in head for k in ["SUPPORTS", "SUPPORTED", "MATCH", "支持", "成立", "符合"]):
+        return "MATCH"
+    return "UNSUPPORTED"
 
 
 @dataclass
@@ -77,11 +90,13 @@ def score_case(case: EvalCase, resp: FinalResponse) -> CaseResult:
         text += f"\n{resp.calc_result.formatted}"
     low = text.lower()
 
-    recalled = any(case.expected_source in cid for cid in resp.retrieved_chunk_ids)
-    cited = any(case.expected_source in cid for cid in resp.citations)
+    recalled = (not case.expected_source) or any(case.expected_source in cid for cid in resp.retrieved_chunk_ids)
+    cited = (not case.expected_source) or any(case.expected_source in cid for cid in resp.citations)
 
     if resp.pipeline == "verify_agent":
         status_ok = resp.status == case.expected_status
+    elif case.category in CLAIM_CATS:
+        status_ok = _infer_direct_claim_status(resp.answer) == case.expected_status
     elif case.expected_status == "CONFLICT":
         status_ok = any(k in low for k in ["anls", "不是", "并非", "冲突", "口径不", "单位不", "实际单位"])
     elif case.expected_status == "UNSUPPORTED":
@@ -94,7 +109,11 @@ def score_case(case: EvalCase, resp: FinalResponse) -> CaseResult:
     kw_hits = sum(1 for kw in case.expected_keywords if any(v in low for v in _SYNONYMS.get(kw.lower(), [kw.lower()])))
     kw_ok = (not case.expected_keywords) or (kw_hits >= max(1, (len(case.expected_keywords) + 1) // 2))
 
-    passed = (status_ok and kw_ok and nums_ok and cited) if case.category in TRAP_CATS else (status_ok and nums_ok and cited)
+    if case.category in CLAIM_CATS:
+        # 科学主张核验（SciTab / SciFact）：NEI 无要求引用源，SUPPORTS/REFUTES 需同时判对且命中正确出处
+        passed = status_ok and (True if case.expected_status == "UNSUPPORTED" else cited)
+    else:
+        passed = (status_ok and kw_ok and nums_ok and cited) if case.category in TRAP_CATS else (status_ok and nums_ok and cited)
     cause = "PASS" if passed else ("RETRIEVAL_MISS" if not recalled else ("CONFLICT_OR_REFUSAL_MISSED" if not status_ok else ("CALC_OR_NUMERIC_ERROR" if not nums_ok else ("CITATION_MISS" if not cited else "KEYWORD_OR_SCOPE_GAP"))))
     return CaseResult(case_id=case.id, category=case.category, pipeline=resp.pipeline, passed=passed, root_cause=cause, response=resp)
 
@@ -168,9 +187,15 @@ def run_benchmark(
 def render_report(dataset_name: str, summaries: list[PipelineSummary]) -> str:
     lines = [
         f"# PaperVerify 评测报告（{dataset_name}）", "",
-        "| 实验组 | 总体通过 | 陷阱拦截 | 计算题 | 平均调用 | 平均 Token | P95(ms) |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "| 实验组 | 总体通过 | 陷阱/反驳/拒答 | 分题型明细 | 平均调用 | 平均 Token | P95(ms) |",
+        "|---|---:|---:|---|---:|---:|---:|",
     ]
     for s in summaries:
-        lines.append(f"| `{s.pipeline}` | {s.passed}/{s.total} ({100*s.passed/max(1,s.total):.1f}%) | {s.trap_passed}/{s.trap_total} ({100*s.trap_passed/max(1,s.trap_total):.1f}%) | {s.calc_passed}/{s.calc_total} | {s.avg_llm_calls} | {s.avg_tokens} | {s.p95_latency_ms} |")
+        cat_str = " · ".join(f"{k}:{v}" for k, v in s.category_scores.items())
+        lines.append(f"| `{s.pipeline}` | {s.passed}/{s.total} ({100*s.passed/max(1,s.total):.1f}%) | {s.trap_passed}/{s.trap_total} ({100*s.trap_passed/max(1,s.trap_total):.1f}%) | {cat_str} | {s.avg_llm_calls} | {s.avg_tokens} | {s.p95_latency_ms} |")
+    lines.append("")
+    lines.append("## 失败根因归因")
+    for s in summaries:
+        fb = ", ".join(f"{k}={v}" for k, v in sorted(s.failure_breakdown.items())) or "无"
+        lines.append(f"- `{s.pipeline}`: {fb}")
     return "\n".join(lines) + "\n"

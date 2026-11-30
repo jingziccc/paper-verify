@@ -8,5 +8,9 @@ outputs/
 data/tatqa_raw/
 data/tatqa_corpus/
 data/tatqa_rl_corpus/
+data/scitab_raw/
+data/scitab_corpus/
+data/scifact_raw/
+data/scifact_corpus/
 *.db
 .DS_Store

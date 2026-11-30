@@ -79,3 +79,32 @@ def test_working_memory_sqlite_and_eval_smoke(tmp_path: Path):
     cases = load_eval_cases(CORPUS_DIR.parent / "eval" / "dev_phf_crop.jsonl")
     summaries, _, report = run_benchmark(agent, cases, output_dir=tmp_path, dataset_name="dev")
     assert len(summaries) == 3 and report and report.exists()
+
+
+def test_paperqa2_rcs_and_citation_guard():
+    """验证 PaperQA2 风格 RCS 低相关性拒答与编造引用自动清洗。"""
+    from src.schemas import VerificationDecision
+
+    agent = PaperVerifyAgent(corpus_dir=CORPUS_DIR, use_mock=True)
+    orig = agent._chat_schema
+
+    def fake_schema(system, user, schema_cls):
+        if schema_cls is VerificationDecision:
+            return (
+                VerificationDecision(
+                    status="MATCH",
+                    evidence_relevance_score=1,
+                    cited_chunk_ids=["fabricated_paper::fake_chunk_999"],
+                    draft_answer="猜测性回答",
+                ),
+                100,
+                5.0,
+            )
+        return orig(system, user, schema_cls)
+
+    agent._chat_schema = fake_schema  # type: ignore[method-assign]
+    resp = agent.run("某篇不存在的量子论文中模型准确率是多少？")
+    assert resp.status == "UNSUPPORTED"
+    assert "RCS_LOW_RELEVANCE_REFUSAL" in resp.failure_flags
+    assert "CITATION_HALLUCINATION_STRIPPED" in resp.failure_flags
+    assert "fabricated_paper::fake_chunk_999" not in resp.citations

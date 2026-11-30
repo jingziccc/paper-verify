@@ -24,8 +24,8 @@ def main() -> int:
     p_ask.add_argument("--mock", action="store_true")
 
     p_eval = sub.add_parser("eval", help="运行三组并发对照评测")
-    p_eval.add_argument("--dataset", choices=["dev", "holdout", "tatqa"], default="holdout")
-    p_eval.add_argument("--workers", type=int, default=4)
+    p_eval.add_argument("--dataset", choices=["scitab", "scifact", "holdout", "dev", "tatqa"], default="scitab")
+    p_eval.add_argument("--workers", type=int, default=6)
     p_eval.add_argument("--limit", type=int, default=0)
     p_eval.add_argument("--mock", action="store_true")
 
@@ -55,6 +55,8 @@ def main() -> int:
 
     if args.cmd == "eval":
         data_map = {
+            "scitab": (PROJECT_ROOT / "data/eval/scitab_eval.jsonl", PROJECT_ROOT / "data/scitab_corpus"),
+            "scifact": (PROJECT_ROOT / "data/eval/scifact_eval.jsonl", PROJECT_ROOT / "data/scifact_corpus"),
             "dev": (PROJECT_ROOT / "data/eval/dev_phf_crop.jsonl", PROJECT_ROOT / "data/corpus"),
             "holdout": (PROJECT_ROOT / "data/eval/holdout_eval.jsonl", PROJECT_ROOT / "data/corpus"),
             "tatqa": (PROJECT_ROOT / "data/eval/tatqa_eval.jsonl", PROJECT_ROOT / "data/tatqa_corpus"),

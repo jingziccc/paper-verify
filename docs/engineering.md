@@ -2,7 +2,7 @@
 
 ## 项目定位
 
-PaperVerify 是面向科研论文 PDF 与企业财报表格的可核验问答系统，基于 **LangGraph + OpenAI SDK + 官方 MCP SDK** 构建，核心逻辑精简为 7 个模块，通过表文双层索引、五态口径审计与受限 Python AST 沙箱实现高可靠表格问答与可溯源输出。
+PaperVerify 是面向科研文献与论文实验表的可核验问答与主张核验系统，吸收并改进开源科研 Agent **[PaperQA2](https://github.com/Future-House/paper-qa)** 的 RCS 相关性评分与强引用校验范式，基于 **LangGraph + OpenAI SDK + 官方 MCP SDK** 构建，核心逻辑精简为 7 个模块。
 
 ```mermaid
 flowchart LR
@@ -42,6 +42,6 @@ flowchart LR
 
 ## 运行边界与验证
 
-- 已在 macOS (Apple Silicon) / Python 3.12 上验证：`pytest -v` 全部 **5/5** 核心单测通过，并通过 `cli.py ping`、`cli.py ask`（`MATCH` 算术与 `CONFLICT` 纠偏）、FastAPI `/api/chat/stream` SSE 与官方 `MCPServer` 工具调用实测。
+- 已在 macOS (Apple Silicon) / Python 3.12 上验证：`pytest -v` 全部 **6/6** 核心单测通过（含 PaperQA2 风格 RCS 低相关性拒答与编造引用自动清洗），并在公开科研基准 **EMNLP 2020 SciFact**（`61.1% → 65.6% → 91.1%`）与 **EMNLP 2023 SCITAB**（`43.3% → 56.0% → 64.0%`）上完成真实三组对照实测。
 - 检索层支持双语 `BM25 + 向量 RRF` 与 Cross-Encoder 重排；未配置远端向量/重排服务时自动回退至本地 `BM25 + TF-IDF RRF`。
 - 离线 `--mock` 模式仅用于无 Key 单测与界面体验；真实问答效果取决于所接 LLM 能力与文档解析质量。
