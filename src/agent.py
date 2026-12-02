@@ -103,9 +103,13 @@ class PaperVerifyAgent:
 
     def reload_corpus(self) -> int:
         self.naive_chunks = chunk_naive(self.corpus_dir)
-        self.naive_retriever = HybridRetriever(self.naive_chunks, use_hybrid=False)
+        self.naive_retriever = HybridRetriever(
+            self.naive_chunks, use_hybrid=False, allow_remote=False
+        )
         self.table_chunks = chunk_table_aware(self.corpus_dir)
-        self.hybrid_retriever = HybridRetriever(self.table_chunks, use_hybrid=True)
+        self.hybrid_retriever = HybridRetriever(
+            self.table_chunks, use_hybrid=True, allow_remote=not self.use_mock
+        )
         return len(self.table_chunks)
 
     def _chat(self, system: str, user: str, json_mode: bool = False) -> tuple[str, int, float]:

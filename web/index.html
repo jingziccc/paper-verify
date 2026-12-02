@@ -294,7 +294,107 @@
     font-size: 14.5px;
     line-height: 1.72;
     color: var(--ink);
-    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .ai-body p { margin: 0 0 8px; }
+  .ai-body p:last-child { margin-bottom: 0; }
+  .ai-body h1, .ai-body h2, .ai-body h3, .ai-body h4 {
+    margin: 12px 0 6px;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.4;
+  }
+  .ai-body h1 { font-size: 17px; }
+  .ai-body h2 { font-size: 15.5px; }
+  .ai-body h3, .ai-body h4 { font-size: 14.5px; }
+  .ai-body ul, .ai-body ol { margin: 4px 0 8px 20px; padding: 0; }
+  .ai-body li { margin: 3px 0; }
+  .ai-body blockquote {
+    margin: 8px 0;
+    padding: 6px 12px;
+    border-left: 3px solid #cbd5e1;
+    background: #f8fafc;
+    color: var(--ink-2);
+    border-radius: 0 6px 6px 0;
+  }
+  .ai-body code {
+    background: #f1f5f9;
+    color: #0f172a;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 12.8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .ai-body pre {
+    margin: 8px 0;
+    padding: 10px 12px;
+    background: #0f172a;
+    color: #f8fafc;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .ai-body pre code { background: transparent; color: inherit; padding: 0; }
+  .ai-body table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0;
+    font-size: 13px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .ai-body th {
+    background: #f8fafc;
+    font-weight: 600;
+    text-align: left;
+    padding: 6px 10px;
+    border-bottom: 1px solid #cbd5e1;
+  }
+  .ai-body td {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .ai-body tr:last-child td { border-bottom: none; }
+  .ai-body hr { border: none; border-top: 1px solid var(--line-soft); margin: 10px 0; }
+
+  .mem-pill-btn {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink-2);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .mem-pill-btn:hover { background: #fff; border-color: #a1a1aa; color: var(--ink); }
+  .mem-drawer {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    font-size: 12.2px;
+  }
+  .mem-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 7px;
+  }
+  .mem-tag-ok {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+    border: 1px solid var(--ok-bd);
+    font-weight: 600;
   }
   .ai-note {
     margin-top: 10px;
@@ -615,12 +715,31 @@
           <div id="offlineBanner" class="notice" style="display:none;">
             当前为离线评测报告视图。运行 <code>python3 cli.py serve --port 8765</code> 后打开 <code>http://127.0.0.1:8765</code> 即可实时对话。
           </div>
+          <div id="chatMemoryDrawer" class="mem-drawer" style="display:none;">
+            <div class="mem-drawer-head">
+              <div>
+                <strong>双层 Memory 状态</strong>
+                <span id="wmStatusBadge" class="mem-tag-ok" style="margin-left:6px;">工作记忆：0 轮（超 2 轮自动滑动压缩）</span>
+              </div>
+              <button class="upload-btn" onclick="toggleMemoryDrawer()">收起</button>
+            </div>
+            <div style="color:var(--muted);margin-bottom:8px;line-height:1.5;">
+              长期偏好基于 SQLite 持久化且<strong>与论文数值事实物理隔离</strong>（也可直接在对话中说“以后默认用表格对比输出”自动记录）：
+            </div>
+            <div id="chatMemoryList" style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px;"></div>
+            <div style="display:flex;gap:6px;">
+              <input id="chatMemKey" placeholder="偏好项（如：输出风格）" style="width:32%;border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:12px;background:#fff;" />
+              <input id="chatMemVal" placeholder="内容（如：结论先行，附原文表号与单位）" style="flex:1;border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:12px;background:#fff;" />
+              <button class="upload-btn" style="padding:5px 11px;font-size:12px;" onclick="saveMemory('chat')">保存</button>
+            </div>
+          </div>
           <div class="composer-bar">
-            <span style="font-size:12px;color:var(--muted);">支持左侧上传 PDF / Markdown 论文 · 实时展示思考与核验过程 · 流式输出</span>
+            <span style="font-size:12px;color:var(--muted);">支持 PDF 上传热入库 · 实时思考流 · Markdown 渲染</span>
+            <button id="memToggleBtn" class="mem-pill-btn" onclick="toggleMemoryDrawer()" style="margin-left:8px;">双层 Memory · 0 条偏好</button>
             <span id="sendingHint" style="margin-left:auto;font-size:12px;color:var(--muted);"></span>
           </div>
           <div class="input-box">
-            <textarea id="chatInput" rows="1" placeholder="向已上传论文提问，如“表 1 中某方法比基线高多少？”（Enter 发送，Shift+Enter 换行）" onkeydown="onInputKey(event)"></textarea>
+            <textarea id="chatInput" rows="1" placeholder="向已上传论文提问，如“表 1 中某方法比基线高多少？”（Enter 换行，点击右侧「发送」提交）" oninput="autoResizeInput(this)"></textarea>
             <button class="send-btn" id="sendBtn" onclick="sendChat()">发送</button>
           </div>
         </div>
@@ -895,24 +1014,45 @@ async function loadMemories() {
   } catch {}
 }
 
-function renderMemories(items) {
-  const el = document.getElementById('memoryList');
+function toggleMemoryDrawer() {
+  const el = document.getElementById('chatMemoryDrawer');
   if (!el) return;
-  if (!items.length) {
-    el.innerHTML = '<div style="font-size:12px;color:#a1a1aa;">暂无长期偏好记忆（对话中说“以后默认用表格对比输出”也会自动记录）</div>';
-    return;
-  }
-  el.innerHTML = items.map(m =>
-    `<div style="display:flex;align-items:center;justify-content:space-between;background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:6px 10px;font-size:12.5px;">
-      <span><strong>${esc(m.key)}</strong>：${esc(m.value)}</span>
-      <button class="upload-btn" onclick="deleteMemory('${esc(m.key)}')">移除</button>
-    </div>`
-  ).join('');
+  el.style.display = el.style.display === 'none' ? 'block' : 'none';
+  if (el.style.display === 'block') loadMemories();
 }
 
-async function saveMemory() {
-  const k = document.getElementById('memKey').value.trim();
-  const v = document.getElementById('memVal').value.trim();
+function updateWorkingMemoryBadge() {
+  const badge = document.getElementById('wmStatusBadge');
+  if (!badge) return;
+  const sess = getActiveSession();
+  const turns = sess && sess.messages ? Math.floor(sess.messages.length / 2) : 0;
+  badge.textContent = turns > 2
+    ? `工作记忆：${turns} 轮（已触发早期滑动压缩）`
+    : `工作记忆：${turns} 轮（超 2 轮自动滑动压缩）`;
+}
+
+function renderMemories(items) {
+  const btn = document.getElementById('memToggleBtn');
+  if (btn) btn.textContent = `双层 Memory · ${items.length} 条偏好`;
+  const html = !items.length
+    ? '<div style="font-size:12px;color:#a1a1aa;">暂无长期偏好记忆（对话中说“以后默认用表格对比输出”也会自动记录）</div>'
+    : items.map(m =>
+        `<div style="display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid var(--line);border-radius:7px;padding:5px 9px;font-size:12.2px;">
+          <span><strong>${esc(m.key)}</strong>：${esc(m.value)}</span>
+          <button class="upload-btn" onclick="deleteMemory('${esc(m.key)}')">移除</button>
+        </div>`
+      ).join('');
+  ['memoryList', 'chatMemoryList'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = html;
+  });
+}
+
+async function saveMemory(source = 'arch') {
+  const kEl = document.getElementById(source === 'chat' ? 'chatMemKey' : 'memKey');
+  const vEl = document.getElementById(source === 'chat' ? 'chatMemVal' : 'memVal');
+  const k = (kEl ? kEl.value : '').trim();
+  const v = (vEl ? vEl.value : '').trim();
   if (!k || !v) return;
   const r = await fetch('/api/memory', {
     method: 'POST',
@@ -921,8 +1061,8 @@ async function saveMemory() {
   });
   const data = await r.json();
   if (r.ok) {
-    document.getElementById('memKey').value = '';
-    document.getElementById('memVal').value = '';
+    if (kEl) kEl.value = '';
+    if (vEl) vEl.value = '';
     renderMemories(data.memories || []);
   }
 }
@@ -986,6 +1126,115 @@ async function deleteSession(id) {
 
 function getActiveSession() { return sessions.find(s => s.id === activeSessionId) || null; }
 
+function inlineMd(text) {
+  let s = esc(text);
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^\*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  return s;
+}
+
+function renderMarkdown(raw) {
+  const src = String(raw || '').replace(/\r\n/g, '\n');
+  if (!src.trim()) return '';
+  const codeBlocks = [];
+  const masked = src.replace(/```([A-Za-z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push(`<pre><code>${esc(code.replace(/\n$/, ''))}</code></pre>`);
+    return `\n@@CODEBLOCK_${idx}@@\n`;
+  });
+
+  const lines = masked.split('\n');
+  const out = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trim = line.trim();
+    if (!trim) { i++; continue; }
+
+    const cbMatch = trim.match(/^@@CODEBLOCK_(\d+)@@$/);
+    if (cbMatch) { out.push(codeBlocks[Number(cbMatch[1])]); i++; continue; }
+
+    if (/^---+$|^\*\*\*+$/.test(trim)) { out.push('<hr/>'); i++; continue; }
+
+    const hMatch = trim.match(/^(#{1,4})\s+(.+)$/);
+    if (hMatch) {
+      const lvl = hMatch[1].length;
+      out.push(`<h${lvl}>${inlineMd(hMatch[2])}</h${lvl}>`);
+      i++; continue;
+    }
+
+    // Markdown table
+    if (trim.startsWith('|') && i + 1 < lines.length && /^\s*\|[\s:\-|]+\|\s*$/.test(lines[i + 1])) {
+      const parseRow = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const headers = parseRow(line);
+      i += 2;
+      const bodyRows = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        bodyRows.push(parseRow(lines[i]));
+        i++;
+      }
+      const thead = `<thead><tr>${headers.map(h => `<th>${inlineMd(h)}</th>`).join('')}</tr></thead>`;
+      const tbody = `<tbody>${bodyRows.map(r => `<tr>${r.map(c => `<td>${inlineMd(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+      out.push(`<table>${thead}${tbody}</table>`);
+      continue;
+    }
+
+    // Blockquote
+    if (trim.startsWith('>')) {
+      const bq = [];
+      while (i < lines.length && lines[i].trim().startsWith('>')) {
+        bq.push(inlineMd(lines[i].trim().replace(/^>\s?/, '')));
+        i++;
+      }
+      out.push(`<blockquote>${bq.join('<br/>')}</blockquote>`);
+      continue;
+    }
+
+    // Unordered list
+    if (/^[-*+]\s+/.test(trim)) {
+      const items = [];
+      while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
+        items.push(`<li>${inlineMd(lines[i].trim().replace(/^[-*+]\s+/, ''))}</li>`);
+        i++;
+      }
+      out.push(`<ul>${items.join('')}</ul>`);
+      continue;
+    }
+
+    // Ordered list
+    if (/^\d+\.\s+/.test(trim)) {
+      const items = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        items.push(`<li>${inlineMd(lines[i].trim().replace(/^\d+\.\s+/, ''))}</li>`);
+        i++;
+      }
+      out.push(`<ol>${items.join('')}</ol>`);
+      continue;
+    }
+
+    // Normal paragraph
+    const para = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^(#{1,4}\s|[-*+]\s|\d+\.\s|>|@@CODEBLOCK_|---+$|\*\*\*+$)/.test(lines[i].trim()) &&
+      !(lines[i].trim().startsWith('|') && i + 1 < lines.length && /^\s*\|[\s:\-|]+\|\s*$/.test(lines[i + 1]))
+    ) {
+      para.push(inlineMd(lines[i].trim()));
+      i++;
+    }
+    out.push(`<p>${para.join('<br/>')}</p>`);
+  }
+  return out.join('');
+}
+
+function autoResizeInput(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(140, el.scrollHeight) + 'px';
+}
+
 function renderSingleAssistantContent(resp, thoughts) {
   const stLabel = STATUS_CN[resp.status] || resp.status;
   const thoughtItems = Array.isArray(thoughts) && thoughts.length ? thoughts : [];
@@ -1012,7 +1261,7 @@ function renderSingleAssistantContent(resp, thoughts) {
       <span class="badge st-${esc(resp.status)}">${esc(stLabel)}${resp.degraded ? ' · 降级' : ''}</span>
       <span style="font-size:11.5px;color:var(--muted);">${esc(resp.pipeline)}</span>
     </div>
-    <div class="ai-body">${esc(resp.answer)}</div>
+    <div class="ai-body">${renderMarkdown(resp.answer)}</div>
     ${note}${calc}
     <div class="ai-meta">
       <span>出处 <code>${esc(cites)}</code></span>
@@ -1028,6 +1277,7 @@ function renderSingleAssistantContent(resp, thoughts) {
 }
 
 function renderChatMessages() {
+  updateWorkingMemoryBadge();
   const container = document.getElementById('chatInner');
   const sess = getActiveSession();
   if (!sess || !sess.messages || !sess.messages.length) {
@@ -1059,12 +1309,10 @@ function renderChatMessages() {
 
 function quickSend(q) {
   if (!BOOT.interactive) return;
-  document.getElementById('chatInput').value = q;
+  const input = document.getElementById('chatInput');
+  input.value = q;
+  autoResizeInput(input);
   sendChat();
-}
-
-function onInputKey(e) {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
 }
 
 async function sendChat() {
@@ -1086,6 +1334,7 @@ async function sendChat() {
   const sess = getActiveSession();
   sess.messages.push({ role: 'user', content: q });
   input.value = '';
+  input.style.height = 'auto';
   renderSessions();
   renderChatMessages();
 
@@ -1150,10 +1399,11 @@ async function sendChat() {
             document.getElementById('sendingHint').textContent = '流式输出中…';
           }
           answerBuf += ev.text;
-          answerEl.innerHTML = `${esc(answerBuf)}<span class="stream-cursor"></span>`;
+          answerEl.innerHTML = `${renderMarkdown(answerBuf)}<span class="stream-cursor"></span>`;
           scroller.scrollTop = scroller.scrollHeight;
         } else if (ev.type === 'done') {
           finishedSession = ev.session;
+          loadMemories();
         } else if (ev.type === 'error') {
           throw new Error(ev.error || '流式执行异常');
         }

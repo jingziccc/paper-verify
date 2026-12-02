@@ -228,7 +228,9 @@ def tokenize(text: str, expand: bool = True) -> list[str]:
 class HybridRetriever:
     """默认零成本双语 BM25 + TF-IDF RRF 混合检索；配置了 Embedding/Rerank 环境变量时自动增强。"""
 
-    def __init__(self, chunks: list[Chunk], use_hybrid: bool = True) -> None:
+    def __init__(
+        self, chunks: list[Chunk], use_hybrid: bool = True, allow_remote: bool = True
+    ) -> None:
         self.chunks = chunks
         self.use_hybrid = use_hybrid
         self.doc_tfs = [
@@ -258,12 +260,12 @@ class HybridRetriever:
             if norm > 0:
                 self.tfidf[i] /= norm
 
-        # 可选远端 Embedding / Rerank（不配也能完整运行）
-        self.emb_url = os.getenv("EMBEDDING_BASE_URL", "").rstrip("/")
-        self.emb_model = os.getenv("EMBEDDING_MODEL", "").strip()
+        # 可选远端 Embedding / Rerank（不配或离线 mock 时自动回退本地）
+        self.emb_url = os.getenv("EMBEDDING_BASE_URL", "").rstrip("/") if allow_remote else ""
+        self.emb_model = os.getenv("EMBEDDING_MODEL", "").strip() if allow_remote else ""
         self.emb_key = os.getenv("EMBEDDING_API_KEY") or os.getenv("LLM_API_KEY", "")
-        self.rerank_url = os.getenv("RERANK_BASE_URL", "").rstrip("/")
-        self.rerank_model = os.getenv("RERANK_MODEL", "").strip()
+        self.rerank_url = os.getenv("RERANK_BASE_URL", "").rstrip("/") if allow_remote else ""
+        self.rerank_model = os.getenv("RERANK_MODEL", "").strip() if allow_remote else ""
         self.rerank_key = os.getenv("RERANK_API_KEY") or os.getenv("LLM_API_KEY", "")
         self.dense_mat = (
             self._embed([c.retrieval_text[:1500] for c in chunks])
@@ -361,7 +363,14 @@ class HybridRetriever:
                     json={
                         "model": self.rerank_model,
                         "query": query,
-                        "documents": [x.chunk.retrieval_text[:1800] for x in pool],
+                        "documents": [
+                            (
+                                f"{x.chunk.retrieval_text}\n{x.chunk.content}"
+                                if x.chunk.chunk_type == "table"
+                                else x.chunk.retrieval_text
+                            )[:1800]
+                            for x in pool
+                        ],
                         "top_n": top_k,
                     },
                     timeout=30,
