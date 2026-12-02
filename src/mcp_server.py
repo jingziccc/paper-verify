@@ -27,7 +27,15 @@ def create_mcp_server(agent: PaperVerifyAgent) -> Any:
     def hybrid_search(query: str, top_k: int = 5, doc_hint: str | None = None) -> str:
         """在文档正文与完整实验表格上执行 BM25 + 向量 RRF 混合检索。"""
         hits = agent.hybrid_retriever.retrieve(query, top_k=top_k, doc_hint=doc_hint)
-        data = [{"chunk_id": h.chunk.chunk_id, "doc_id": h.chunk.doc_id, "score": h.score, "content": h.chunk.content[:900]} for h in hits]
+        data = [
+            {
+                "chunk_id": h.chunk.chunk_id,
+                "doc_id": h.chunk.doc_id,
+                "score": h.score,
+                "content": h.chunk.content[:900],
+            }
+            for h in hits
+        ]
         return json.dumps(data, ensure_ascii=False)
 
     @mcp.tool()

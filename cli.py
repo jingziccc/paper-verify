@@ -20,11 +20,15 @@ def main() -> int:
 
     p_ask = sub.add_parser("ask", help="单题文档核验问答")
     p_ask.add_argument("question")
-    p_ask.add_argument("--pipeline", choices=["naive_rag", "table_rag", "verify_agent"], default="verify_agent")
+    p_ask.add_argument(
+        "--pipeline", choices=["naive_rag", "table_rag", "verify_agent"], default="verify_agent"
+    )
     p_ask.add_argument("--mock", action="store_true")
 
     p_eval = sub.add_parser("eval", help="运行三组并发对照评测")
-    p_eval.add_argument("--dataset", choices=["scitab", "scifact", "holdout", "dev", "tatqa"], default="scitab")
+    p_eval.add_argument(
+        "--dataset", choices=["scitab", "scifact", "holdout", "dev", "tatqa"], default="scitab"
+    )
     p_eval.add_argument("--workers", type=int, default=6)
     p_eval.add_argument("--limit", type=int, default=0)
     p_eval.add_argument("--mock", action="store_true")
@@ -50,30 +54,54 @@ def main() -> int:
 
     if args.cmd == "ask":
         resp = PaperVerifyAgent(use_mock=args.mock).run(args.question, pipeline=args.pipeline)
-        print(f"[{resp.status}] {resp.answer}\n出处: {resp.citations} | 调用: {resp.llm_calls} | 耗时: {resp.latency_ms}ms")
+        print(
+            f"[{resp.status}] {resp.answer}\n出处: {resp.citations} | 调用: {resp.llm_calls} | 耗时: {resp.latency_ms}ms"
+        )
         return 0
 
     if args.cmd == "eval":
         data_map = {
-            "scitab": (PROJECT_ROOT / "data/eval/scitab_eval.jsonl", PROJECT_ROOT / "data/scitab_corpus"),
-            "scifact": (PROJECT_ROOT / "data/eval/scifact_eval.jsonl", PROJECT_ROOT / "data/scifact_corpus"),
+            "scitab": (
+                PROJECT_ROOT / "data/eval/scitab_eval.jsonl",
+                PROJECT_ROOT / "data/scitab_corpus",
+            ),
+            "scifact": (
+                PROJECT_ROOT / "data/eval/scifact_eval.jsonl",
+                PROJECT_ROOT / "data/scifact_corpus",
+            ),
             "dev": (PROJECT_ROOT / "data/eval/dev_phf_crop.jsonl", PROJECT_ROOT / "data/corpus"),
-            "holdout": (PROJECT_ROOT / "data/eval/holdout_eval.jsonl", PROJECT_ROOT / "data/corpus"),
-            "tatqa": (PROJECT_ROOT / "data/eval/tatqa_eval.jsonl", PROJECT_ROOT / "data/tatqa_corpus"),
+            "holdout": (
+                PROJECT_ROOT / "data/eval/holdout_eval.jsonl",
+                PROJECT_ROOT / "data/corpus",
+            ),
+            "tatqa": (
+                PROJECT_ROOT / "data/eval/tatqa_eval.jsonl",
+                PROJECT_ROOT / "data/tatqa_corpus",
+            ),
         }
         eval_file, corpus_dir = data_map[args.dataset]
         cases = load_eval_cases(eval_file)
         if args.limit > 0:
             cases = cases[: args.limit]
         agent = PaperVerifyAgent(corpus_dir=corpus_dir, use_mock=args.mock)
-        summaries, _, report_path = run_benchmark(agent, cases, output_dir=PROJECT_ROOT / "outputs", dataset_name=args.dataset, workers=args.workers)
+        summaries, _, report_path = run_benchmark(
+            agent,
+            cases,
+            output_dir=PROJECT_ROOT / "outputs",
+            dataset_name=args.dataset,
+            workers=args.workers,
+        )
         print(render_report(args.dataset, summaries))
         if report_path:
             print(f"报告已保存: {report_path}")
         return 0
 
     if args.cmd == "report":
-        out = export_static_dashboard(PROJECT_ROOT / "data/corpus", PROJECT_ROOT / "outputs", Path(args.trace) if args.trace else None)
+        out = export_static_dashboard(
+            PROJECT_ROOT / "data/corpus",
+            PROJECT_ROOT / "outputs",
+            Path(args.trace) if args.trace else None,
+        )
         print(f"评测大屏已生成: {out}")
         return 0
 

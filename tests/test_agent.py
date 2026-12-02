@@ -18,8 +18,14 @@ def test_table_aware_chunking_and_hybrid_retrieval():
     naive = chunk_naive(CORPUS_DIR)
     table_chunks = chunk_table_aware(CORPUS_DIR)
     tables = [c for c in table_chunks if c.chunk_type == "table"]
-    assert any(t.doc_id == "phf_crop" and "HRBench-4K" in t.content and "Qwen2.5-VL-3B" in t.content for t in tables)
-    assert not any(c.doc_id == "phf_crop" and "TextVQA" in c.content and "Qwen2.5-VL-3B" in c.content for c in naive)
+    assert any(
+        t.doc_id == "phf_crop" and "HRBench-4K" in t.content and "Qwen2.5-VL-3B" in t.content
+        for t in tables
+    )
+    assert not any(
+        c.doc_id == "phf_crop" and "TextVQA" in c.content and "Qwen2.5-VL-3B" in c.content
+        for c in naive
+    )
 
     retriever = HybridRetriever(table_chunks, use_hybrid=True)
     hits = retriever.retrieve("LLaVA DocVQA ANLS PHF-Crop", top_k=3)
@@ -46,11 +52,17 @@ def test_langgraph_agent_and_stream_events():
     assert r_conf.status == "CONFLICT" and "ANLS" in r_conf.answer
 
     # 2) AST 精确算术路径
-    r_calc = agent.run("PHF-Crop 在 LLaVA-1.5-7B 的 VSTAR 任务上，相比表现最好的 ViCrop 对照提高了多少分？")
-    assert r_calc.status == "MATCH" and r_calc.calc_result and r_calc.calc_result.formatted == "6.28"
+    r_calc = agent.run(
+        "PHF-Crop 在 LLaVA-1.5-7B 的 VSTAR 任务上，相比表现最好的 ViCrop 对照提高了多少分？"
+    )
+    assert (
+        r_calc.status == "MATCH" and r_calc.calc_result and r_calc.calc_result.formatted == "6.28"
+    )
 
     # 3) LangGraph stream 实时思考 + 逐字输出事件
-    events = list(agent.stream("LLaVA-1.5-7B 在 DocVQA 上使用 PHF-Crop 的准确率（Accuracy）是多少？"))
+    events = list(
+        agent.stream("LLaVA-1.5-7B 在 DocVQA 上使用 PHF-Crop 的准确率（Accuracy）是多少？")
+    )
     types = [e["type"] for e in events]
     assert "thought" in types and "token" in types and types[-1] == "done"
 
@@ -66,7 +78,10 @@ def test_official_mcp_server_tools():
 
 def test_working_memory_sqlite_and_eval_smoke(tmp_path: Path):
     assert sanitize_doc_id("PHF-Crop 论文稿 (v2).pdf") == "PHF-Crop_论文稿_v2"
-    hist = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"第 {i} 轮讨论 DocVQA"} for i in range(6)]
+    hist = [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": f"第 {i} 轮讨论 DocVQA"}
+        for i in range(6)
+    ]
     wm = format_working_memory(hist, keep_recent=2)
     assert "【早期记忆摘要】" in wm and "【近期对话】" in wm
 

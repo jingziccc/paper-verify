@@ -31,7 +31,7 @@ def _clean_claim(claim: str) -> str:
 
 
 def _to_markdown_table(cols: list[str], rows: list[list[str]]) -> str:
-    headers = [_clean_cell(c) or f"Col{i+1}" for i, c in enumerate(cols)]
+    headers = [_clean_cell(c) or f"Col{i + 1}" for i, c in enumerate(cols)]
     n = len(headers)
     lines = ["| " + " | ".join(headers) + " |", "| " + " | ".join(["---"] * n) + " |"]
     for row in rows:
@@ -41,7 +41,9 @@ def _to_markdown_table(cols: list[str], rows: list[list[str]]) -> str:
     return "\n".join(lines)
 
 
-def prepare_scitab(per_class: int = 50, seed: int = 42, raw_path: Path | None = None) -> tuple[Path, Path]:
+def prepare_scitab(
+    per_class: int = 50, seed: int = 42, raw_path: Path | None = None
+) -> tuple[Path, Path]:
     raw_file = raw_path or (PROJECT_ROOT / "data/scitab_raw/sci_tab.json")
     if not raw_file.exists():
         raw_file.parent.mkdir(parents=True, exist_ok=True)
@@ -106,9 +108,9 @@ def prepare_scitab(per_class: int = 50, seed: int = 42, raw_path: Path | None = 
 
         cat, exp_status = LABEL_MAP[item["label"].strip().lower()]
         question = (
-            f'[Paper {doc_id}] Verify this scientific claim against the paper table: '
+            f"[Paper {doc_id}] Verify this scientific claim against the paper table: "
             f'"{item["_clean_claim"]}". '
-            f'Judge whether the table SUPPORTS (MATCH), REFUTES (CONFLICT), or provides NOT ENOUGH INFO (UNSUPPORTED).'
+            f"Judge whether the table SUPPORTS (MATCH), REFUTES (CONFLICT), or provides NOT ENOUGH INFO (UNSUPPORTED)."
         )
         eval_records.append(
             {
@@ -125,8 +127,12 @@ def prepare_scitab(per_class: int = 50, seed: int = 42, raw_path: Path | None = 
 
     eval_path = PROJECT_ROOT / "data/eval/scitab_eval.jsonl"
     eval_path.parent.mkdir(parents=True, exist_ok=True)
-    eval_path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in eval_records) + "\n", encoding="utf-8")
-    print(f"Prepared SCITAB: {len(eval_records)} balanced claims across {len(written_docs)} real arXiv tables -> {eval_path}")
+    eval_path.write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in eval_records) + "\n", encoding="utf-8"
+    )
+    print(
+        f"Prepared SCITAB: {len(eval_records)} balanced claims across {len(written_docs)} real arXiv tables -> {eval_path}"
+    )
     return corpus_dir, eval_path
 
 
@@ -136,4 +142,6 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--raw", type=str, default="")
     args = ap.parse_args()
-    prepare_scitab(per_class=args.per_class, seed=args.seed, raw_path=Path(args.raw) if args.raw else None)
+    prepare_scitab(
+        per_class=args.per_class, seed=args.seed, raw_path=Path(args.raw) if args.raw else None
+    )

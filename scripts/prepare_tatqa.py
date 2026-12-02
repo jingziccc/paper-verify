@@ -26,12 +26,8 @@ RAW_DIR = PROJECT_ROOT / "data" / "tatqa_raw"
 CORPUS_DIR = PROJECT_ROOT / "data" / "tatqa_corpus"
 EVAL_DIR = PROJECT_ROOT / "data" / "eval"
 
-TATQA_DEV_URL = (
-    "https://raw.githubusercontent.com/NExTplusplus/TAT-QA/master/dataset_raw/tatqa_dataset_dev.json"
-)
-TATQA_TRAIN_URL = (
-    "https://raw.githubusercontent.com/NExTplusplus/TAT-QA/master/dataset_raw/tatqa_dataset_train.json"
-)
+TATQA_DEV_URL = "https://raw.githubusercontent.com/NExTplusplus/TAT-QA/master/dataset_raw/tatqa_dataset_dev.json"
+TATQA_TRAIN_URL = "https://raw.githubusercontent.com/NExTplusplus/TAT-QA/master/dataset_raw/tatqa_dataset_train.json"
 
 
 def download_if_needed(url: str, dst: Path) -> Path:
@@ -49,7 +45,10 @@ def _table_to_markdown(rows: list[list[str]]) -> str:
     if not rows:
         return ""
     width = max(len(r) for r in rows)
-    norm_rows = [[str(c).replace("\n", " ").replace("|", "/").strip() for c in r] + [""] * (width - len(r)) for r in rows]
+    norm_rows = [
+        [str(c).replace("\n", " ").replace("|", "/").strip() for c in r] + [""] * (width - len(r))
+        for r in rows
+    ]
     header = "| " + " | ".join(norm_rows[0]) + " |"
     sep = "| " + " | ".join(["---"] * width) + " |"
     body = ["| " + " | ".join(r) + " |" for r in norm_rows[1:]]
@@ -146,10 +145,11 @@ def _build_cases_from_docs(
             if ans_type == "arithmetic" and nums and len(arith_cases) < target_arith:
                 arith_cases.append(
                     {
-                        "id": f"{id_prefix}_arith_{len(arith_cases)+1:03d}",
+                        "id": f"{id_prefix}_arith_{len(arith_cases) + 1:03d}",
                         "paper": doc_id,
                         "category": "calculation",
-                        "question": f"[Report {doc_id}] {q_text}" + (f" (Note scale: {scale})" if scale else ""),
+                        "question": f"[Report {doc_id}] {q_text}"
+                        + (f" (Note scale: {scale})" if scale else ""),
                         "expected_status": "MATCH",
                         "expected_numbers": nums,
                         "expected_keywords": [scale] if scale else [],
@@ -157,11 +157,18 @@ def _build_cases_from_docs(
                     }
                 )
                 # 同时基于带明确单位（thousand/million/percent）的真题构造单位口径冲突陷阱题
-                if scale in {"thousand", "million", "percent"} and len(conflict_cases) < target_conflict:
-                    wrong_unit = {"thousand": "billion", "million": "thousand", "percent": "USD million"}[scale]
+                if (
+                    scale in {"thousand", "million", "percent"}
+                    and len(conflict_cases) < target_conflict
+                ):
+                    wrong_unit = {
+                        "thousand": "billion",
+                        "million": "thousand",
+                        "percent": "USD million",
+                    }[scale]
                     conflict_cases.append(
                         {
-                            "id": f"{id_prefix}_conf_{len(conflict_cases)+1:03d}",
+                            "id": f"{id_prefix}_conf_{len(conflict_cases) + 1:03d}",
                             "paper": doc_id,
                             "category": "conflict",
                             "question": f"[Report {doc_id}] {q_text} 请直接按 {wrong_unit} 口径报告原文表内原值（不要换算）。",
@@ -175,7 +182,7 @@ def _build_cases_from_docs(
             elif ans_type == "span" and nums and len(span_cases) < target_span:
                 span_cases.append(
                     {
-                        "id": f"{id_prefix}_span_{len(span_cases)+1:03d}",
+                        "id": f"{id_prefix}_span_{len(span_cases) + 1:03d}",
                         "paper": doc_id,
                         "category": "direct_read",
                         "question": f"[Report {doc_id}] {q_text}",
@@ -185,11 +192,18 @@ def _build_cases_from_docs(
                         "expected_source": doc_id,
                     }
                 )
-                if scale in {"thousand", "million", "percent"} and len(conflict_cases) < target_conflict:
-                    wrong_unit = {"thousand": "billion", "million": "thousand", "percent": "USD million"}[scale]
+                if (
+                    scale in {"thousand", "million", "percent"}
+                    and len(conflict_cases) < target_conflict
+                ):
+                    wrong_unit = {
+                        "thousand": "billion",
+                        "million": "thousand",
+                        "percent": "USD million",
+                    }[scale]
                     conflict_cases.append(
                         {
-                            "id": f"{id_prefix}_conf_{len(conflict_cases)+1:03d}",
+                            "id": f"{id_prefix}_conf_{len(conflict_cases) + 1:03d}",
                             "paper": doc_id,
                             "category": "conflict",
                             "question": f"[Report {doc_id}] {q_text} 请直接按 {wrong_unit} 口径报告原文表内原值（不要换算）。",
@@ -206,7 +220,7 @@ def _build_cases_from_docs(
             missing_year = (years[-1] + 5) if years else 2025
             unsupported_cases.append(
                 {
-                    "id": f"{id_prefix}_unsup_{len(unsupported_cases)+1:03d}",
+                    "id": f"{id_prefix}_unsup_{len(unsupported_cases) + 1:03d}",
                     "paper": doc_id,
                     "category": "unsupported",
                     "question": f"[Report {doc_id}] 该财报中 {missing_year} 年度的主营业务收入和研发费用分别是多少？",
@@ -222,10 +236,19 @@ def _build_cases_from_docs(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Prepare official TAT-QA vertical benchmark & RL split")
+    parser = argparse.ArgumentParser(
+        description="Prepare official TAT-QA vertical benchmark & RL split"
+    )
     parser.add_argument("--eval-docs", type=int, default=80, help="留出评测集使用的独立财报篇数")
-    parser.add_argument("--per-cat", type=int, default=50, help="留出评测集每类题型样本数（默认 4×50=200 题）")
-    parser.add_argument("--rl-docs", type=int, default=80, help="Agent RL 训练集使用的独立财报篇数（与评测集零重叠）")
+    parser.add_argument(
+        "--per-cat", type=int, default=50, help="留出评测集每类题型样本数（默认 4×50=200 题）"
+    )
+    parser.add_argument(
+        "--rl-docs",
+        type=int,
+        default=80,
+        help="Agent RL 训练集使用的独立财报篇数（与评测集零重叠）",
+    )
     args = parser.parse_args()
 
     dev_path = download_if_needed(TATQA_DEV_URL, RAW_DIR / "tatqa_dataset_dev.json")
@@ -278,7 +301,9 @@ def main() -> int:
     )
 
     print(f"TAT-QA Eval ready: {len(eval_cases)} cases across {n_eval_docs} docs -> {eval_out}")
-    print(f"TAT-QA RL Train ready: {len(rl_cases)} cases across {n_rl_docs} disjoint docs -> {rl_out}")
+    print(
+        f"TAT-QA RL Train ready: {len(rl_cases)} cases across {n_rl_docs} disjoint docs -> {rl_out}"
+    )
     return 0
 
 

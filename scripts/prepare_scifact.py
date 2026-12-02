@@ -20,7 +20,9 @@ LABEL_MAP = {
 }
 
 
-def prepare_scifact(per_class: int = 30, distractors: int = 240, seed: int = 42, raw_dir: Path | None = None) -> tuple[Path, Path]:
+def prepare_scifact(
+    per_class: int = 30, distractors: int = 240, seed: int = 42, raw_dir: Path | None = None
+) -> tuple[Path, Path]:
     raw_root = raw_dir or (PROJECT_ROOT / "data/scifact_raw")
     data_dir = raw_root / "data"
     if not (data_dir / "claims_dev.jsonl").exists():
@@ -31,9 +33,17 @@ def prepare_scifact(per_class: int = 30, distractors: int = 240, seed: int = 42,
         with tarfile.open(tgz, "r:gz") as tf:
             tf.extractall(raw_root)
 
-    corpus_rows = [json.loads(l) for l in (data_dir / "corpus.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    corpus_rows = [
+        json.loads(line)
+        for line in (data_dir / "corpus.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     corpus_by_id = {str(r["doc_id"]): r for r in corpus_rows}
-    claims = [json.loads(l) for l in (data_dir / "claims_dev.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    claims = [
+        json.loads(line)
+        for line in (data_dir / "claims_dev.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
 
     rng = random.Random(seed)
     buckets: dict[str, list[tuple[dict, str]]] = {"SUPPORT": [], "CONTRADICT": [], "NEI": []}
@@ -82,7 +92,7 @@ def prepare_scifact(per_class: int = 30, distractors: int = 240, seed: int = 42,
         cat, exp_status = LABEL_MAP[lbl]
         question = (
             f'Verify this scientific claim against the literature corpus: "{c["claim"]}". '
-            f'Judge whether the retrieved papers SUPPORTS (MATCH), REFUTES (CONFLICT), or provides NOT ENOUGH INFO (UNSUPPORTED).'
+            f"Judge whether the retrieved papers SUPPORTS (MATCH), REFUTES (CONFLICT), or provides NOT ENOUGH INFO (UNSUPPORTED)."
         )
         eval_records.append(
             {
@@ -99,8 +109,12 @@ def prepare_scifact(per_class: int = 30, distractors: int = 240, seed: int = 42,
 
     eval_path = PROJECT_ROOT / "data/eval/scifact_eval.jsonl"
     eval_path.parent.mkdir(parents=True, exist_ok=True)
-    eval_path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in eval_records) + "\n", encoding="utf-8")
-    print(f"Prepared SciFact: {len(eval_records)} balanced open-corpus claims across {len(kept_ids)} scientific abstracts -> {eval_path}")
+    eval_path.write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in eval_records) + "\n", encoding="utf-8"
+    )
+    print(
+        f"Prepared SciFact: {len(eval_records)} balanced open-corpus claims across {len(kept_ids)} scientific abstracts -> {eval_path}"
+    )
     return corpus_dir, eval_path
 
 
@@ -111,4 +125,9 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--raw", type=str, default="")
     args = ap.parse_args()
-    prepare_scifact(per_class=args.per_class, distractors=args.distractors, seed=args.seed, raw_dir=Path(args.raw) if args.raw else None)
+    prepare_scifact(
+        per_class=args.per_class,
+        distractors=args.distractors,
+        seed=args.seed,
+        raw_dir=Path(args.raw) if args.raw else None,
+    )

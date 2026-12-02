@@ -15,9 +15,13 @@ import requests
 from .schemas import Chunk, RetrievedChunk
 
 _CROSS_LINGUAL = {
-    "准确率": ["accuracy", "acc"], "高分辨率": ["high-resolution", "hrbench", "vstar", "docvqa"],
-    "消融": ["ablation", "single-step", "fusion"], "早停": ["early", "stop", "efficiency"],
-    "延迟": ["latency", "ms"], "纯文本": ["text-only", "control"], "基线": ["baseline", "vicrop", "nocrop"],
+    "准确率": ["accuracy", "acc"],
+    "高分辨率": ["high-resolution", "hrbench", "vstar", "docvqa"],
+    "消融": ["ablation", "single-step", "fusion"],
+    "早停": ["early", "stop", "efficiency"],
+    "延迟": ["latency", "ms"],
+    "纯文本": ["text-only", "control"],
+    "基线": ["baseline", "vicrop", "nocrop"],
 }
 
 
@@ -33,10 +37,15 @@ def _rows_to_md(rows: list[list[str | None]]) -> str:
         return ""
     w = max(len(r) for r in cleaned)
     norm = [r + [""] * (w - len(r)) for r in cleaned]
-    return "\n".join(["| " + " | ".join(norm[0]) + " |", "| " + " | ".join(["---"] * w) + " |"] + ["| " + " | ".join(r) + " |" for r in norm[1:]])
+    return "\n".join(
+        ["| " + " | ".join(norm[0]) + " |", "| " + " | ".join(["---"] * w) + " |"]
+        + ["| " + " | ".join(r) + " |" for r in norm[1:]]
+    )
 
 
-def pdf_bytes_to_markdown(pdf_bytes: bytes, title: str, max_pages: int = 30) -> tuple[str, dict[str, int]]:
+def pdf_bytes_to_markdown(
+    pdf_bytes: bytes, title: str, max_pages: int = 30
+) -> tuple[str, dict[str, int]]:
     """使用 PyMuPDF 提取正文与学术三线表（booktabs），按页生成 Markdown。"""
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     use_pages, table_count = min(len(doc), max_pages), 0
@@ -50,17 +59,25 @@ def pdf_bytes_to_markdown(pdf_bytes: bytes, title: str, max_pages: int = 30) -> 
         found = list(page.find_tables().tables)
         booktabs = not found
         if booktabs:
-            found = list(page.find_tables(horizontal_strategy="lines", vertical_strategy="text").tables)
+            found = list(
+                page.find_tables(horizontal_strategy="lines", vertical_strategy="text").tables
+            )
 
         for t in found:
             rows = t.extract()
-            if booktabs and (len(rows) < 3 or len(rows[0]) < 3 or len(re.findall(r"\d+\.\d+", " ".join(c or "" for r in rows for c in r))) < 3):
+            if booktabs and (
+                len(rows) < 3
+                or len(rows[0]) < 3
+                or len(re.findall(r"\d+\.\d+", " ".join(c or "" for r in rows for c in r))) < 3
+            ):
                 continue
             md = _rows_to_md(rows)
             if md:
                 table_count += 1
                 table_bboxes.append(fitz.Rect(t.bbox))
-                page_tables.append(f"Table Caption: Table #{table_count} from {title} (Page {i + 1}).\n\n{md}")
+                page_tables.append(
+                    f"Table Caption: Table #{table_count} from {title} (Page {i + 1}).\n\n{md}"
+                )
 
         h = page.rect.height
         blocks = []
@@ -78,7 +95,11 @@ def pdf_bytes_to_markdown(pdf_bytes: bytes, title: str, max_pages: int = 30) -> 
 
     total_pages = len(doc)
     doc.close()
-    return "\n".join(lines).strip() + "\n", {"pages": use_pages, "total_pages": total_pages, "tables": table_count}
+    return "\n".join(lines).strip() + "\n", {
+        "pages": use_pages,
+        "total_pages": total_pages,
+        "tables": table_count,
+    }
 
 
 def load_markdown_docs(corpus_dir: Path) -> list[tuple[str, str, str]]:
@@ -98,7 +119,17 @@ def chunk_naive(corpus_dir: Path, size: int = 260, overlap: int = 40) -> list[Ch
         while i < len(raw):
             seg = raw[i : i + size].strip()
             if seg:
-                chunks.append(Chunk(chunk_id=f"{doc_id}::naive_{idx:03d}", doc_id=doc_id, doc_title=title, section="fixed", chunk_type="text", content=seg, retrieval_text=f"{title}\n{seg}"))
+                chunks.append(
+                    Chunk(
+                        chunk_id=f"{doc_id}::naive_{idx:03d}",
+                        doc_id=doc_id,
+                        doc_title=title,
+                        section="fixed",
+                        chunk_type="text",
+                        content=seg,
+                        retrieval_text=f"{title}\n{seg}",
+                    )
+                )
                 idx += 1
             i += max(1, size - overlap)
     return chunks
@@ -119,7 +150,17 @@ def chunk_table_aware(corpus_dir: Path) -> list[Chunk]:
                 return
             if "Table Caption:" in text:
                 caption = text.split("Table Caption:", 1)[1].strip()
-            chunks.append(Chunk(chunk_id=f"{doc_id}::text_{idx:03d}", doc_id=doc_id, doc_title=title, section=section, chunk_type="text", content=text, retrieval_text=f"{title} | {section}\n{text}"))
+            chunks.append(
+                Chunk(
+                    chunk_id=f"{doc_id}::text_{idx:03d}",
+                    doc_id=doc_id,
+                    doc_title=title,
+                    section=section,
+                    chunk_type="text",
+                    content=text,
+                    retrieval_text=f"{title} | {section}\n{text}",
+                )
+            )
             idx += 1
 
         def flush_table() -> None:
@@ -127,11 +168,25 @@ def chunk_table_aware(corpus_dir: Path) -> list[Chunk]:
             if not tbl_lines:
                 return
             md = "\n".join(tbl_lines).strip()
-            rows = [[c.strip() for c in r.strip("|").split("|")] for r in tbl_lines if not re.match(r"^\|[\s:\-|]+\|$", r.strip())]
+            rows = [
+                [c.strip() for c in r.strip("|").split("|")]
+                for r in tbl_lines
+                if not re.match(r"^\|[\s:\-|]+\|$", r.strip())
+            ]
             cols = ", ".join(c for c in (rows[0] if rows else []) if c)[:160]
             keys = ", ".join(r[0] for r in rows[1:12] if r and r[0])[:180]
             card = f"{title} | {section} | Caption: {caption or section} | Columns: {cols} | Rows: {keys}"
-            chunks.append(Chunk(chunk_id=f"{doc_id}::table_{idx:03d}", doc_id=doc_id, doc_title=title, section=section, chunk_type="table", content=f"Table Caption: {caption}\n{md}" if caption else md, retrieval_text=card))
+            chunks.append(
+                Chunk(
+                    chunk_id=f"{doc_id}::table_{idx:03d}",
+                    doc_id=doc_id,
+                    doc_title=title,
+                    section=section,
+                    chunk_type="table",
+                    content=f"Table Caption: {caption}\n{md}" if caption else md,
+                    retrieval_text=card,
+                )
+            )
             tbl_lines.clear()
             caption = ""
             idx += 1
@@ -139,18 +194,22 @@ def chunk_table_aware(corpus_dir: Path) -> list[Chunk]:
         for ln in raw.splitlines():
             s = ln.strip()
             if s.startswith("## "):
-                flush_table(); flush_text(); section = s[3:].strip()
+                flush_table()
+                flush_text()
+                section = s[3:].strip()
             elif s.startswith("|") and s.endswith("|"):
                 if not tbl_lines:
                     flush_text()
                 tbl_lines.append(ln)
             elif not s:
-                flush_table(); flush_text()
+                flush_table()
+                flush_text()
             else:
                 if tbl_lines:
                     flush_table()
                 buf.append(ln)
-        flush_table(); flush_text()
+        flush_table()
+        flush_text()
     return chunks
 
 
@@ -172,7 +231,15 @@ class HybridRetriever:
     def __init__(self, chunks: list[Chunk], use_hybrid: bool = True) -> None:
         self.chunks = chunks
         self.use_hybrid = use_hybrid
-        self.doc_tfs = [Counter(tokenize(f"{c.retrieval_text}\n{c.content}" if use_hybrid else c.retrieval_text, expand=use_hybrid)) for c in chunks]
+        self.doc_tfs = [
+            Counter(
+                tokenize(
+                    f"{c.retrieval_text}\n{c.content}" if use_hybrid else c.retrieval_text,
+                    expand=use_hybrid,
+                )
+            )
+            for c in chunks
+        ]
         self.doc_lens = [sum(tf.values()) for tf in self.doc_tfs]
         self.avgdl = sum(self.doc_lens) / max(1, len(chunks))
         df: Counter[str] = Counter()
@@ -198,13 +265,22 @@ class HybridRetriever:
         self.rerank_url = os.getenv("RERANK_BASE_URL", "").rstrip("/")
         self.rerank_model = os.getenv("RERANK_MODEL", "").strip()
         self.rerank_key = os.getenv("RERANK_API_KEY") or os.getenv("LLM_API_KEY", "")
-        self.dense_mat = self._embed([c.retrieval_text[:1500] for c in chunks]) if (use_hybrid and self.emb_url and self.emb_model and chunks) else None
+        self.dense_mat = (
+            self._embed([c.retrieval_text[:1500] for c in chunks])
+            if (use_hybrid and self.emb_url and self.emb_model and chunks)
+            else None
+        )
 
     def _embed(self, texts: list[str]) -> np.ndarray | None:
         try:
             mats = []
             for i in range(0, len(texts), 32):
-                r = requests.post(f"{self.emb_url}/embeddings", headers={"Authorization": f"Bearer {self.emb_key}"}, json={"model": self.emb_model, "input": texts[i : i + 32]}, timeout=45)
+                r = requests.post(
+                    f"{self.emb_url}/embeddings",
+                    headers={"Authorization": f"Bearer {self.emb_key}"},
+                    json={"model": self.emb_model, "input": texts[i : i + 32]},
+                    timeout=45,
+                )
                 r.raise_for_status()
                 mats.append(np.array([x["embedding"] for x in r.json()["data"]], dtype=np.float32))
             mat = np.vstack(mats)
@@ -212,7 +288,9 @@ class HybridRetriever:
         except Exception:
             return None
 
-    def retrieve(self, query: str, top_k: int = 5, doc_hint: str | None = None) -> list[RetrievedChunk]:
+    def retrieve(
+        self, query: str, top_k: int = 5, doc_hint: str | None = None
+    ) -> list[RetrievedChunk]:
         if not self.chunks:
             return []
         q_toks = tokenize(query, expand=self.use_hybrid)
@@ -221,11 +299,20 @@ class HybridRetriever:
             if t in self.vocab:
                 q_vec[self.vocab[t]] = (cnt / max(1, len(q_toks))) * self.idf[t]
         norm = float(np.linalg.norm(q_vec))
-        vec_scores = (self.tfidf @ (q_vec / norm)) if norm > 0 else np.zeros(len(self.chunks), dtype=np.float32)
+        vec_scores = (
+            (self.tfidf @ (q_vec / norm))
+            if norm > 0
+            else np.zeros(len(self.chunks), dtype=np.float32)
+        )
 
         if not self.use_hybrid:
             order = np.argsort(-vec_scores)[:top_k]
-            return [RetrievedChunk(chunk=self.chunks[int(i)], score=round(float(vec_scores[int(i)]), 4), rank=r + 1) for r, i in enumerate(order)]
+            return [
+                RetrievedChunk(
+                    chunk=self.chunks[int(i)], score=round(float(vec_scores[int(i)]), 4), rank=r + 1
+                )
+                for r, i in enumerate(order)
+            ]
 
         if self.dense_mat is not None:
             q_dense = self._embed([query])
@@ -235,7 +322,13 @@ class HybridRetriever:
         bm25 = np.zeros(len(self.chunks), dtype=np.float32)
         for i, tf in enumerate(self.doc_tfs):
             dl = self.doc_lens[i] or 1
-            bm25[i] = sum(self.idf.get(t, 0.0) * (tf[t] * 2.5) / (tf[t] + 1.5 * (0.25 + 0.75 * dl / max(1.0, self.avgdl))) for t in set(q_toks) if t in tf)
+            bm25[i] = sum(
+                self.idf.get(t, 0.0)
+                * (tf[t] * 2.5)
+                / (tf[t] + 1.5 * (0.25 + 0.75 * dl / max(1.0, self.avgdl)))
+                for t in set(q_toks)
+                if t in tf
+            )
 
         b_rank = {int(idx): r + 1 for r, idx in enumerate(np.argsort(-bm25))}
         v_rank = {int(idx): r + 1 for r, idx in enumerate(np.argsort(-vec_scores))}
@@ -246,18 +339,42 @@ class HybridRetriever:
         for i, c in enumerate(self.chunks):
             if explicit_docs and c.doc_id not in explicit_docs:
                 continue
-            s = (1.0 / (60 + b_rank[i]) + 1.0 / (60 + v_rank[i])) if (bm25[i] > 0 or vec_scores[i] > 0) else 0.0
+            s = (
+                (1.0 / (60 + b_rank[i]) + 1.0 / (60 + v_rank[i]))
+                if (bm25[i] > 0 or vec_scores[i] > 0)
+                else 0.0
+            )
             if hint_low and (hint_low in c.doc_id.lower() or hint_low in c.doc_title.lower()):
                 s *= 1.2
             scored.append((s, i))
         scored.sort(key=lambda x: -x[0])
-        pool = [RetrievedChunk(chunk=self.chunks[i], score=round(s, 6), rank=r + 1) for r, (s, i) in enumerate(scored[: max(top_k * 2, 10)])]
+        pool = [
+            RetrievedChunk(chunk=self.chunks[i], score=round(s, 6), rank=r + 1)
+            for r, (s, i) in enumerate(scored[: max(top_k * 2, 10)])
+        ]
 
         if self.rerank_url and self.rerank_model and pool:
             try:
-                r = requests.post(f"{self.rerank_url}/rerank", headers={"Authorization": f"Bearer {self.rerank_key}"}, json={"model": self.rerank_model, "query": query, "documents": [x.chunk.retrieval_text[:1800] for x in pool], "top_n": top_k}, timeout=30)
+                r = requests.post(
+                    f"{self.rerank_url}/rerank",
+                    headers={"Authorization": f"Bearer {self.rerank_key}"},
+                    json={
+                        "model": self.rerank_model,
+                        "query": query,
+                        "documents": [x.chunk.retrieval_text[:1800] for x in pool],
+                        "top_n": top_k,
+                    },
+                    timeout=30,
+                )
                 r.raise_for_status()
-                return [RetrievedChunk(chunk=pool[int(row["index"])].chunk, score=round(float(row["relevance_score"]), 6), rank=rk) for rk, row in enumerate(r.json().get("results", []), 1)]
+                return [
+                    RetrievedChunk(
+                        chunk=pool[int(row["index"])].chunk,
+                        score=round(float(row["relevance_score"]), 6),
+                        rank=rk,
+                    )
+                    for rk, row in enumerate(r.json().get("results", []), 1)
+                ]
             except Exception:
                 pass
         return pool[:top_k]
