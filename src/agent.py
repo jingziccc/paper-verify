@@ -8,6 +8,7 @@ import re
 import time
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Literal
 
@@ -29,8 +30,11 @@ from .tools import safe_python_calc
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env", override=False)
 
-PARSE_PROMPT = """抽取提问约束，仅输出合法 JSON：
-{"paper": "文档名或null", "metric": "指标名或null", "baseline": "基线或null", "needs_calculation": true/false, "search_keywords": ["3到6个中英文关键词"]}"""
+PARSE_PROMPT = """抽取提问约束并判断是否需要 Plan-and-Execute 任务拆解，仅输出合法 JSON：
+{"paper": "文档名或null", "metric": "指标名或null", "baseline": "基线或null", "needs_calculation": true/false, "search_keywords": ["3到6个中英文关键词"], "sub_questions": []}
+规则：
+- 单一问题或单一主张核验时，sub_questions 必须为空数组 []。
+- 仅当提问明确包含 2–3 个独立子问题或跨多篇论文/多任务并行对比（如同时问 VSTAR 提升和 DocVQA 准确率，或对比两篇不同论文）时，把拆解后的 2–3 个独立原子子问题写入 sub_questions。"""
 
 VERIFY_PROMPT = """你是严谨的科研文献核验员（融合 PaperQA2 证据相关性评分 RCS、逐格数值校验与口径审计）。严格对照检索证据与提问/待核验主张，先在 reasoning 中逐条核对涉及的模型行、指标列、正反否定词（如 not / outperforms / highest / lowest）与数值大小，再输出合法 JSON（status 必须与 draft_answer 结论完全一致）：
 0. 先对检索证据与问题的相关性打分 evidence_relevance_score（0–10 整数；若检索到的文献与问题主题无关则为 0–2 并判 UNSUPPORTED）。
@@ -334,14 +338,92 @@ class PaperVerifyAgent:
             )
             return {"calc_result": res, "traces": traces}
 
+        def route_after_parse(state: AgentState) -> Literal["plan_execute", "retrieve"]:
+            c = state.get("constraints")
+            if state.get("allow_plan", True) and c and len(c.sub_questions) >= 2:
+                return "plan_execute"
+            return "retrieve"
+
+        def plan_execute_node(state: AgentState) -> dict[str, Any]:
+            """Plan-and-Execute 并发执行节点：将 Planner 拆解的子问题并发派发给反思核验子图并汇总。"""
+            t0 = time.perf_counter()
+            sub_qs = [q.strip() for q in state["constraints"].sub_questions if q.strip()][:3]
+            with ThreadPoolExecutor(max_workers=len(sub_qs)) as pool:
+                sub_resps = list(
+                    pool.map(
+                        lambda sq: self.run(sq, pipeline="verify_agent", _allow_plan=False), sub_qs
+                    )
+                )
+
+            sub_rows, cites, conflicts, draft_parts = [], [], [], []
+            first_calc = None
+            extra_calls = sum(r.llm_calls for r in sub_resps)
+            extra_toks = sum(r.total_tokens for r in sub_resps)
+            for idx, (sq, sr) in enumerate(zip(sub_qs, sub_resps), 1):
+                sub_rows.append(
+                    {
+                        "sub_question": sq,
+                        "status": sr.status,
+                        "answer": sr.answer,
+                        "citations": sr.citations,
+                    }
+                )
+                for cid in sr.citations:
+                    if cid not in cites:
+                        cites.append(cid)
+                if sr.status in {"CONFLICT", "UNSUPPORTED"} and sr.conflict_or_refusal_note:
+                    conflicts.append(f"子任务{idx}({sr.status})：{sr.conflict_or_refusal_note}")
+                if first_calc is None and sr.calc_result and sr.calc_result.ok:
+                    first_calc = sr.calc_result
+                draft_parts.append(f"**子任务 {idx}（{sr.status}）**：{sq}\n- {sr.answer}")
+
+            statuses = {r.status for r in sub_resps}
+            agg_status = (
+                "CONFLICT"
+                if "CONFLICT" in statuses
+                else ("UNSUPPORTED" if statuses == {"UNSUPPORTED"} else "MATCH")
+            )
+            dec = VerificationDecision(
+                status=agg_status,
+                reasoning=f"Plan-and-Execute 并发完成 {len(sub_resps)} 个子核验任务",
+                conflict_detail="；".join(conflicts),
+                cited_chunk_ids=cites,
+                draft_answer="\n\n".join(draft_parts),
+            )
+            traces = list(state.get("traces", []))
+            traces.append(
+                StepTrace(
+                    step_idx=len(traces) + 1,
+                    action="plan_execute_parallel",
+                    input_summary=f"sub_questions={len(sub_qs)}",
+                    output_summary=" | ".join(
+                        f"#{i}:{r.status}" for i, r in enumerate(sub_resps, 1)
+                    ),
+                    duration_ms=round((time.perf_counter() - t0) * 1000, 1),
+                    tokens_used=extra_toks,
+                )
+            )
+            return {
+                "sub_results": sub_rows,
+                "decision": dec,
+                "calc_result": first_calc,
+                "traces": traces,
+                "llm_calls": state.get("llm_calls", 0) + extra_calls,
+                "total_tokens": state.get("total_tokens", 0) + extra_toks,
+            }
+
         builder = StateGraph(AgentState)
         builder.add_node("parse", parse_node)
+        builder.add_node("plan_execute", plan_execute_node)
         builder.add_node("retrieve", retrieve_node)
         builder.add_node("verify", verify_node)
         builder.add_node("rewrite", rewrite_node)
         builder.add_node("calc", calc_node)
         builder.add_edge(START, "parse")
-        builder.add_edge("parse", "retrieve")
+        builder.add_conditional_edges(
+            "parse", route_after_parse, {"plan_execute": "plan_execute", "retrieve": "retrieve"}
+        )
+        builder.add_edge("plan_execute", END)
         builder.add_edge("retrieve", "verify")
         builder.add_conditional_edges(
             "verify", route_after_verify, {"rewrite": "rewrite", "calc": "calc", "end": END}
@@ -356,6 +438,7 @@ class PaperVerifyAgent:
         pipeline: str = "verify_agent",
         history: list[dict[str, str]] | None = None,
         thread_id: str | None = None,
+        _allow_plan: bool = True,
     ) -> FinalResponse:
         t0 = time.perf_counter()
         if pipeline in {"naive_rag", "table_rag"}:
@@ -396,6 +479,7 @@ class PaperVerifyAgent:
         init_state: AgentState = {
             "question": question,
             "history_text": format_working_memory(history),
+            "allow_plan": _allow_plan,
             "seen_queries": [question],
             "rewrites": 0,
             "traces": [],
@@ -433,10 +517,22 @@ class PaperVerifyAgent:
                 state.update(delta)
                 if node == "parse":
                     c = state["constraints"]
-                    yield {
-                        "type": "thought",
-                        "text": f"约束解析完成：文档={c.paper or '自动'}，指标={c.metric or '自动'}，基线={c.baseline or '无'}",
-                    }
+                    if len(c.sub_questions) >= 2:
+                        yield {
+                            "type": "thought",
+                            "text": f"Plan-and-Execute 规划器将复合问题拆解为 {len(c.sub_questions)} 个子任务，准备并发核验…",
+                        }
+                    else:
+                        yield {
+                            "type": "thought",
+                            "text": f"约束解析完成：文档={c.paper or '自动'}，指标={c.metric or '自动'}，基线={c.baseline or '无'}",
+                        }
+                elif node == "plan_execute":
+                    for i, sr in enumerate(state.get("sub_results", []), 1):
+                        yield {
+                            "type": "thought",
+                            "text": f"并发子任务 {i} 完成 [{sr['status']}]：{sr['sub_question']}",
+                        }
                 elif node == "retrieve":
                     ids = [r.chunk.chunk_id for r in state["retrieved"][:3]]
                     yield {
@@ -515,11 +611,17 @@ class PaperVerifyAgent:
     def _mock_reply(self, system: str, user: str) -> str:
         """极简离线测试桩（仅用于无 API Key 时的单测与体验）。"""
         if "抽取提问约束" in system:
-            paper = (
-                "phf_crop"
-                if any(k in user.lower() for k in ["phf-crop", "docvqa", "vstar"])
-                else None
-            )
+            low_u = user.lower()
+            if "vstar" in low_u and "docvqa" in low_u:
+                return QueryConstraints(
+                    paper="phf_crop",
+                    search_keywords=["PHF-Crop", "VSTAR", "DocVQA"],
+                    sub_questions=[
+                        "PHF-Crop 在 LLaVA-1.5-7B 的 VSTAR 任务上，相比表现最好的 ViCrop 对照提高了多少分？",
+                        "LLaVA-1.5-7B 在 DocVQA 上使用 PHF-Crop 的准确率（Accuracy）是多少？",
+                    ],
+                ).model_dump_json()
+            paper = "phf_crop" if any(k in low_u for k in ["phf-crop", "docvqa", "vstar"]) else None
             return QueryConstraints(
                 paper=paper, search_keywords=tokenize(user, expand=False)[:6]
             ).model_dump_json()

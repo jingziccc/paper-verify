@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, Field
 
@@ -31,6 +31,7 @@ class QueryConstraints(BaseModel):
     baseline: str | None = None
     needs_calculation: bool = False
     search_keywords: list[str] = Field(default_factory=list)
+    sub_questions: list[str] = Field(default_factory=list)
 
 
 class ExcludedCandidate(BaseModel):
@@ -93,11 +94,13 @@ class FinalResponse(BaseModel):
 
 
 class AgentState(TypedDict, total=False):
-    """LangGraph 状态图流转状态。"""
+    """LangGraph 状态图流转状态（外层 Plan-and-Execute + 内层 Reflection 核验）。"""
 
     question: str
     history_text: str
+    allow_plan: bool
     constraints: QueryConstraints
+    sub_results: list[dict[str, Any]]
     retrieved: list[RetrievedChunk]
     seen_chunk_ids: set[str]
     seen_queries: list[str]

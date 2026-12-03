@@ -8,7 +8,7 @@
 [![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-0E7490?style=flat-square)](https://github.com/langchain-ai/langgraph)
 [![MCP SDK](https://img.shields.io/badge/Protocol-Official%20MCP%20SDK-059669?style=flat-square)](https://github.com/modelcontextprotocol/python-sdk)
 [![OpenAI SDK](https://img.shields.io/badge/LLM-OpenAI%20SDK-111827?style=flat-square)](https://github.com/openai/openai-python)
-[![Tests](https://img.shields.io/badge/pytest-6%2F6%20passing-16A34A?style=flat-square)](tests/test_agent.py)
+[![Tests](https://img.shields.io/badge/pytest-7%2F7%20passing-16A34A?style=flat-square)](tests/test_agent.py)
 [![Ruff](https://img.shields.io/badge/code%20style-ruff-D7FF64?style=flat-square)](pyproject.toml)
 
 [在线评测大屏](https://jingziccc.github.io/paper-verify/) · [SciFact 实测报告](docs/benchmark_scifact_90.md) · [SCITAB 实测报告](docs/benchmark_scitab_150.md) · [TAT-QA 泛化报告](docs/benchmark_tatqa_200.md) · [技术说明](docs/engineering.md)
@@ -17,7 +17,7 @@
 
 ---
 
-面向科研文献与学术论文实验表的可核验问答与主张核验 Agent。吸收并改进开源科研 Agent **[PaperQA2](https://github.com/Future-House/paper-qa)** 的证据相关性评分（RCS）与强引用约束范式，基于 **LangGraph + OpenAI SDK + 官方 MCP SDK**，针对普通 RAG 读论文时常见的**切碎实验表、漏判反驳主张、偷换指标口径、编造引用与口算算错**五大痛点，构建表文双层混合检索、五态口径审计、双层事实隔离 Memory 与 Python AST 安全算术沙箱。
+面向科研文献与学术论文实验表的可核验问答与主张核验 Agent。参考开源科研 Agent **[PaperQA2](https://github.com/Future-House/paper-qa)** 的证据相关性评分（RCS）与强引用约束范式，基于 **LangGraph + OpenAI SDK + 官方 MCP SDK** 构建 **「外层 Plan-and-Execute 并发拆解 + 内层 Reflection 五态核验」** 双层架构，针对普通 RAG 读论文时常见的**切碎实验表、漏判反驳主张、偷换指标口径、编造引用与口算算错**五大痛点，提供表文双层混合检索、双层事实隔离 Memory 与 Python AST 安全算术沙箱。
 
 ![PaperVerify 架构与痛点对照总览](assets/architecture.png)
 
@@ -50,8 +50,8 @@
 
 | 模块 | 行数 | 核心职责与采用技术 |
 |---|---:|---|
-| [`src/agent.py`](src/agent.py) | 550 | 官方 **LangGraph**（`StateGraph` + `MemorySaver` + `graph.stream()`）5 节点审计流、显式文档 `<1ms` 快速路由、PaperQA2 RCS & 强引用清洗、Jaccard 防死循环、滑动工作记忆与官方 **OpenAI SDK** |
-| [`src/retrieval.py`](src/retrieval.py) | 380 | **PyMuPDF** 常规表 + 学术三线表解析、表文双层索引（自然语言表卡 + 完整原表）、双语 **BM25 + TF-IDF/向量 RRF**、文档路由及可选 Cross-Encoder Rerank |
+| [`src/agent.py`](src/agent.py) | 635 | 官方 **LangGraph**（`StateGraph` + `MemorySaver` + `graph.stream()`）**Plan-and-Execute** 并发任务拆解 + 内层 **Reflection** 五态审计、`<1ms` 快速路由、PaperQA2 RCS & 强引用清洗、Jaccard 防死循环、滑动工作记忆与官方 **OpenAI SDK** |
+| [`src/retrieval.py`](src/retrieval.py) | 395 | **PyMuPDF** 常规表 + 学术三线表解析、表文双层索引（自然语言表卡 + 完整原表）、双语 **BM25 + TF-IDF/向量 RRF**、文档路由及带表格保底的 Cross-Encoder Rerank |
 | [`src/tools.py`](src/tools.py) | 73 | **Python AST 白名单安全算术沙箱**（阻断注入与超大幂次 DoS），口径冲突硬拦截 `SCOPE_CONFLICT_BLOCKED` |
 | [`src/mcp_server.py`](src/mcp_server.py) | 51 | 官方 **MCP Python SDK**（`@mcp.tool()`，兼容 v2 `MCPServer` / v1 `FastMCP`），`stdio` 暴露 4 项标准工具 |
 | [`src/schemas.py`](src/schemas.py) | 112 | **Pydantic v2** 五态强类型契约（`VerificationDecision`、`FinalResponse`）与 LangGraph `AgentState` |

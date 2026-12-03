@@ -39,7 +39,11 @@ STARTERS = [
         "问原文未测的推理延迟毫秒，验证是否拒绝编造",
         "PHF-Crop 的早停机制让 LLaVA 在 HRBench-4K 上的实际推理延迟降低了多少毫秒？",
     ),
-    ("测多轮澄清追问", "先问模糊问题列出多口径，再接着追问指定范围", "PHF-Crop 平均提升了多少？"),
+    (
+        "测 Plan-and-Execute 并发拆解",
+        "复合提问自动拆为 2 个子任务并发核验（VSTAR AST 算差值 + DocVQA 口径纠偏）",
+        "请同时核验两件事：1）PHF-Crop 在 LLaVA-1.5-7B 的 VSTAR 上比最强 ViCrop 提高了多少分？2）LLaVA-1.5-7B 在 DocVQA 上使用 PHF-Crop 的准确率（Accuracy）是多少？",
+    ),
 ]
 
 

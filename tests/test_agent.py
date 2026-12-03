@@ -9,7 +9,7 @@ from src.evaluator import load_eval_cases, run_benchmark
 from src.mcp_server import create_mcp_server
 from src.retrieval import HybridRetriever, chunk_naive, chunk_table_aware, sanitize_doc_id
 from src.server import SQLiteStore
-from src.tools import safe_python_calc
+from src.tools import build_docker_sandbox_cmd, safe_python_calc
 
 CORPUS_DIR = Path(__file__).resolve().parent.parent / "data" / "corpus"
 
@@ -27,7 +27,7 @@ def test_table_aware_chunking_and_hybrid_retrieval():
         for c in naive
     )
 
-    retriever = HybridRetriever(table_chunks, use_hybrid=True)
+    retriever = HybridRetriever(table_chunks, use_hybrid=True, allow_remote=False)
     hits = retriever.retrieve("LLaVA DocVQA ANLS PHF-Crop", top_k=3)
     assert any(h.chunk.doc_id == "phf_crop" and "32.38" in h.chunk.content for h in hits)
 
@@ -36,12 +36,30 @@ def test_ast_calc_sandbox_accuracy_and_security():
     ok = safe_python_calc("68.06 - 61.78", scope_consistent=True)
     assert ok.ok and ok.formatted == "6.28"
 
+    # 多函数混合计算走独立子进程沙箱
+    avg = safe_python_calc("round(sum([51.94, 57.01, 58.37]) / 3, 2)", scope_consistent=True)
+    assert avg.ok and avg.formatted == "55.77"
+
     blocked = safe_python_calc("68.06 - 61.78", scope_consistent=False)
     assert not blocked.ok and blocked.blocked_reason == "SCOPE_CONFLICT_BLOCKED"
 
     assert not safe_python_calc("10 / 0").ok
     assert not safe_python_calc("__import__('os').system('id')").ok
+    assert not safe_python_calc("open('/etc/passwd').read()").ok
     assert not safe_python_calc("10 ** 99999").ok
+
+    # 验证 Docker 隔离容器命令具备断网、只读、去权限与资源限额硬约束
+    docker_cmd = build_docker_sandbox_cmd("python:3.12-slim")
+    for flag in (
+        "--rm",
+        "--network=none",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--memory=128m",
+        "--cpus=0.5",
+        "--pids-limit=32",
+    ):
+        assert flag in docker_cmd
 
 
 def test_langgraph_agent_and_stream_events():
@@ -123,3 +141,15 @@ def test_paperqa2_rcs_and_citation_guard():
     assert "RCS_LOW_RELEVANCE_REFUSAL" in resp.failure_flags
     assert "CITATION_HALLUCINATION_STRIPPED" in resp.failure_flags
     assert "fabricated_paper::fake_chunk_999" not in resp.citations
+
+
+def test_plan_and_execute_parallel_compound_query():
+    """验证外层 Plan-and-Execute 拆解并发调用内层 Reflection 核验子图。"""
+    agent = PaperVerifyAgent(corpus_dir=CORPUS_DIR, use_mock=True)
+    resp = agent.run(
+        "同时核验：PHF-Crop 在 VSTAR 上比 ViCrop 提高了多少，以及 DocVQA 准确率（Accuracy）是多少？"
+    )
+    assert any(t.action == "plan_execute_parallel" for t in resp.traces)
+    assert resp.status == "CONFLICT"
+    assert resp.calc_result and resp.calc_result.formatted == "6.28"
+    assert "ANLS" in resp.answer and "6.28" in resp.answer

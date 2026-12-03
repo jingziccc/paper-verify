@@ -376,7 +376,7 @@ class HybridRetriever:
                     timeout=30,
                 )
                 r.raise_for_status()
-                return [
+                reranked = [
                     RetrievedChunk(
                         chunk=pool[int(row["index"])].chunk,
                         score=round(float(row["relevance_score"]), 6),
@@ -384,6 +384,14 @@ class HybridRetriever:
                     )
                     for rk, row in enumerate(r.json().get("results", []), 1)
                 ]
+                # 防止 Cross-Encoder 散文偏见挤掉高 RRF 排名的主实验表
+                seen_ids = {x.chunk.chunk_id for x in reranked}
+                for cand in pool[:4]:
+                    if cand.chunk.chunk_type == "table" and cand.chunk.chunk_id not in seen_ids:
+                        reranked = (reranked[: max(1, top_k - 1)] + [cand])[:top_k]
+                        seen_ids.add(cand.chunk.chunk_id)
+                        break
+                return reranked
             except Exception:
                 pass
         return pool[:top_k]
